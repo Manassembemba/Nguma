@@ -26,6 +26,7 @@ const adminItems = [
   { title: "Admin Dashboard", url: "/admin", icon: LayoutDashboard },
   { title: "Dépôts en attente", url: "/admin/deposits", icon: FileText },
   { title: "Retraits en attente", url: "/admin/withdrawals", icon: FileText },
+  { title: "Remboursements", url: "/admin/reimbursements", icon: Wallet },
   { title: "Historique Transactions", url: "/admin/transactions", icon: TrendingUp },
 
   { title: "Gestion Contrats", url: "/admin/contracts", icon: FileText },

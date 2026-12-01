@@ -4,8 +4,8 @@ import { InfoCard } from '../../components/InfoCard.ts';
 import { BaseLayout } from '../../layouts/baseLayout.ts';
 
 const renderWithdrawalApproved = (params: EmailParams, helpers: TemplateHelpers): TemplateData => {
-  const { formatCurrency, siteUrl } = helpers;
-  const { name, amount } = params;
+  const { formatCurrency, escapeHtml, generateSupportHtml, siteUrl } = helpers;
+  const { name, amount, support_phone } = params;
 
   const subject = `Validation de votre transfert sortant`;
   const previewText = `Le retrait de ${formatCurrency(amount)} a été approuvé.`;
@@ -14,6 +14,7 @@ const renderWithdrawalApproved = (params: EmailParams, helpers: TemplateHelpers)
     ${StatusBadge('success', 'Transfert validé')}
     <h2>Opération confirmée</h2>
     <p class="lead" style="font-size: 16px; line-height: 1.5; color: #4B5563;">
+      Bonjour <strong>${escapeHtml(name)}</strong>,<br><br>
       Votre demande de retrait a été validée par nos services financiers. Les fonds sont en route vers votre compte de destination.
     </p>
     ${InfoCard(`
@@ -22,6 +23,10 @@ const renderWithdrawalApproved = (params: EmailParams, helpers: TemplateHelpers)
         <tr><td>Statut :</td><td>Envoyé</td></tr>
       </table>
     `)}
+    <div class="cta-buttons" style="margin-top: 24px;">
+      <a href="${siteUrl}/wallet" class="btn btn-primary">Voir mon historique</a>
+    </div>
+    ${generateSupportHtml(support_phone)}
   `;
   const html = BaseLayout(content, previewText, siteUrl);
   return {
@@ -67,7 +72,7 @@ const renderWithdrawalRejected = (params: EmailParams, helpers: TemplateHelpers)
 };
 
 const renderWithdrawalPending = (params: EmailParams, helpers: TemplateHelpers): TemplateData => {
-  const { formatCurrency, siteUrl } = helpers;
+  const { formatCurrency, escapeHtml, siteUrl } = helpers;
   const { name, amount } = params;
 
   const subject = `Demande de retrait enregistrée`;
@@ -77,7 +82,7 @@ const renderWithdrawalPending = (params: EmailParams, helpers: TemplateHelpers):
     ${StatusBadge('info', 'Vérification en cours')}
     <h2>Demande enregistrée</h2>
     <p style="font-size: 15px; line-height: 1.6; color: #374151;">
-      Bonjour <strong>${name}</strong>,<br><br>
+      Bonjour <strong>${escapeHtml(name)}</strong>,<br><br>
       Votre demande de retrait a bien été reçue !
     </p>
 
@@ -109,8 +114,11 @@ const renderWithdrawalPending = (params: EmailParams, helpers: TemplateHelpers):
 };
 
 const renderWithdrawalApprovedWithProof = (params: EmailParams, helpers: TemplateHelpers): TemplateData => {
-  const { formatCurrency, escapeHtml, formatDate, siteUrl } = helpers;
-  const { name, amount, proof_url, method, date } = params;
+  const { formatCurrency, escapeHtml, formatDate, generateSupportHtml, siteUrl } = helpers;
+  const { name, amount, proof_url, method, date, support_phone } = params;
+
+  const safeProofUrl = escapeHtml(proof_url);
+  const isPdfProof = /\.pdf(\?|$)/i.test(String(proof_url || ''));
 
   const subject = `Confirmation de transfert - ${formatCurrency(amount)}`;
   const previewText = `Votre retrait a été transféré. Preuve jointe.`;
@@ -119,6 +127,7 @@ const renderWithdrawalApprovedWithProof = (params: EmailParams, helpers: Templat
     ${StatusBadge('success', 'Transfert Effectué ✅')}
     <h2>Opération Confirmée</h2>
     <p class="lead" style="font-size: 16px; line-height: 1.5; color: #4B5563;">
+      Bonjour <strong>${escapeHtml(name)}</strong>,<br><br>
       Votre demande de retrait a été approuvée et transférée vers votre compte. Vous trouverez ci-dessous la preuve officielle du transfert.
     </p>
     
@@ -135,7 +144,7 @@ const renderWithdrawalApprovedWithProof = (params: EmailParams, helpers: Templat
         </tr>
         <tr>
           <td style="width: 35%; vertical-align: top;">Date :</td>
-          <td style="width: 65%; vertical-align: top;">${date || formatDate()}</td>
+          <td style="width: 65%; vertical-align: top;">${escapeHtml(date) || formatDate()}</td>
         </tr>
         <tr>
           <td style="width: 35%; vertical-align: top;">Statut :</td>
@@ -147,12 +156,19 @@ const renderWithdrawalApprovedWithProof = (params: EmailParams, helpers: Templat
     <div class="info-card" style="margin-top: 30px; background: #F0FDF4; border-color: #BBF7D0;">
       <h3 style="margin-top:0; color: #059669;">📑 Preuve de Transfert</h3>
       <p>Voici la confirmation officielle de votre transfert :</p>
+      ${isPdfProof ? `
+      <div style="text-align: center; margin: 20px 0; background: white; padding: 20px; border-radius: 8px; border: 2px dashed #BBF7D0;">
+        <p style="margin: 0; font-size: 15px; color: #065F46; font-weight: 600;">📄 Document justificatif (PDF)</p>
+        <p style="margin: 8px 0 0; font-size: 13px; color: #6B7280;">Cliquez sur le bouton ci-dessous pour consulter ou télécharger votre preuve.</p>
+      </div>
+      ` : `
       <div style="text-align: center; margin: 20px 0; background: white; padding: 15px; border-radius: 8px;">
-        <img src="${proof_url}" alt="Preuve de transfert" 
+        <img src="${safeProofUrl}" alt="Preuve de transfert" 
              style="max-width: 100%; height: auto; border-radius: 8px; border: 2px solid #D1FAE5; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" />
       </div>
+      `}
       <div class="cta-buttons">
-        <a href="${proof_url}" download class="btn btn-primary" style="background-color: #059669;">
+        <a href="${safeProofUrl}" download class="btn btn-primary" style="background-color: #059669;">
           📥 Télécharger la preuve
         </a>
       </div>
@@ -164,6 +180,7 @@ const renderWithdrawalApprovedWithProof = (params: EmailParams, helpers: Templat
     <div class="cta-buttons" style="margin-top: 30px;">
       <a href="${siteUrl}/wallet" class="btn btn-primary">Voir mon historique</a>
     </div>
+    ${generateSupportHtml(support_phone)}
   `;
   const html = BaseLayout(content, previewText, siteUrl);
   return {

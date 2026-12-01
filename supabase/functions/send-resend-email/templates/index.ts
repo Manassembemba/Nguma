@@ -130,6 +130,7 @@ export const TEMPLATES: Record<string, EmailTemplate> = {
   refund_rejected: refundTemplates[3],
   
   // Legacy / Common aliases
+  monthly_profit_distributed: monthlyProfitTemplate,
   new_deposit: depositApprovedTemplate,
   deposit_confirmation: depositApprovedTemplate,
   new_withdrawal: withdrawalApprovedTemplate,

@@ -33,6 +33,7 @@ const UsersPage = lazy(() => import("./pages/admin/UsersPage"));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage"));
 const PendingDepositsPage = lazy(() => import("./pages/admin/PendingDepositsPage"));
 const PendingWithdrawalsPage = lazy(() => import("./pages/admin/PendingWithdrawalsPage"));
+const ReimbursementsPage = lazy(() => import("./pages/admin/ReimbursementsPage"));
 const KycManagementPage = lazy(() => import("./pages/admin/KycManagement"));
 
 const AdminContractsPage = lazy(() => import("./pages/admin/Contracts"));
@@ -250,6 +251,16 @@ const App = () => (
                     <AdminRoute>
                       <AppLayout>
                         <PendingWithdrawalsPage />
+                      </AppLayout>
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/reimbursements"
+                  element={
+                    <AdminRoute>
+                      <AppLayout>
+                        <ReimbursementsPage />
                       </AppLayout>
                     </AdminRoute>
                   }

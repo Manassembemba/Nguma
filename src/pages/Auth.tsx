@@ -323,12 +323,17 @@ const Auth = () => {
       } else {
         throw new Error(data.error || "Une erreur est survenue.");
       }
-    } catch (error) {
-      console.error("Forgot password error:", error);
+    } catch (error: any) {
+      // Extraire le message d'erreur quel que soit le format (Supabase RPC ou Error classique)
+      const errMsg = error?.message
+        || error?.error_description
+        || (typeof error === 'object' ? JSON.stringify(error) : String(error))
+        || "Une erreur est survenue.";
+      console.error("Forgot password error:", errMsg, error);
       toast({
         variant: "destructive",
         title: "Erreur",
-        description: error instanceof Error ? error.message : "Une erreur est survenue.",
+        description: errMsg,
       });
     } finally {
       setIsLoading(false);
