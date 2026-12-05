@@ -29,13 +29,17 @@ export const uploadWithdrawalProof = async (file: File, transactionId: string): 
  * @param fileUrl - The full URL of the file to delete
  */
 export const deleteWithdrawalProof = async (fileUrl: string): Promise<void> => {
-    // Extract filename from URL
-    const urlParts = fileUrl.split('/');
-    const fileName = urlParts[urlParts.length - 1];
+    const marker = '/withdrawal-proofs/';
+    const idx = fileUrl.indexOf(marker);
+    const filePath = idx !== -1
+        ? decodeURIComponent(fileUrl.slice(idx + marker.length).split('?')[0])
+        : fileUrl.split('/').pop() || '';
+
+    if (!filePath) return;
 
     const { error } = await supabase.storage
         .from('withdrawal-proofs')
-        .remove([fileName]);
+        .remove([filePath]);
 
     if (error) {
         console.error('Delete error:', error);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getPendingWithdrawals, approveWithdrawal, rejectWithdrawal, getTransactionMetadata } from "@/services/adminService";
 import { uploadWithdrawalProof } from "@/services/withdrawalProofService";
@@ -7,12 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { format } from "date-fns";
-import { formatCurrency } from "@/lib/utils";
+import { exportToPdf, formatCurrency } from "@/lib/utils";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Copy, MoreHorizontal, Eye, Upload, CheckCircle } from "lucide-react";
+import { Copy, MoreHorizontal, Eye, Upload, CheckCircle, Search, Download, FileText } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CreditUserDialog } from "./CreditUserDialog";
 import { usePendingWithdrawalsRealtime } from "@/hooks/useRealtimeSync";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -46,21 +47,47 @@ export const PendingWithdrawals = () => {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isUploading, setIsUploading] = useState(false);
 
+    // Filter state
+    const [search, setSearch] = useState("");
+    const [methodFilter, setMethodFilter] = useState("all");
+
     const { data: withdrawals, isLoading } = useQuery({
         queryKey: ["pendingWithdrawals"],
         queryFn: getPendingWithdrawals,
     });
 
-    // Fetch metadata for all withdrawals
+    const availableMethods = useMemo(() => {
+        if (!withdrawals) return [];
+        const set = new Set<string>();
+        withdrawals.forEach((w: any) => {
+            if (w.method) set.add(w.method);
+        });
+        return Array.from(set).sort();
+    }, [withdrawals]);
+
+    const filteredWithdrawals = useMemo(() => {
+        if (!withdrawals) return [];
+        const q = search.trim().toLowerCase();
+        return withdrawals.filter((w: any) => {
+            if (methodFilter !== "all" && w.method !== methodFilter) return false;
+            if (!q) return true;
+            const fullName = (w.profile?.full_name || "").toLowerCase();
+            const email = (w.profile?.email || "").toLowerCase();
+            const phone = (w.profile?.phone || "").toLowerCase();
+            return fullName.includes(q) || email.includes(q) || phone.includes(q);
+        });
+    }, [withdrawals, search, methodFilter]);
+
+    // Fetch metadata only for withdrawals that don't already have payment_details
     useEffect(() => {
-        if (withdrawals) {
-            withdrawals.forEach(async (w: any) => {
-                if (!metadataCache[w.id]) {
-                    const metadata = await getTransactionMetadata(w.id);
-                    setMetadataCache(prev => ({ ...prev, [w.id]: metadata }));
-                }
-            });
-        }
+        if (!withdrawals) return;
+        withdrawals.forEach(async (w: any) => {
+            const hasInlineDetails = w.payment_details && Object.keys(w.payment_details).length > 0;
+            if (!hasInlineDetails && !metadataCache[w.id]) {
+                const metadata = await getTransactionMetadata(w.id);
+                setMetadataCache(prev => ({ ...prev, [w.id]: metadata }));
+            }
+        });
     }, [withdrawals]);
 
     const formatPaymentDetails = (metadata: any[]) => {
@@ -116,6 +143,9 @@ export const PendingWithdrawals = () => {
         onSuccess: () => {
             toast({ title: "Succès", description: "Retrait approuvé et preuve envoyée à l'utilisateur." });
             queryClient.invalidateQueries({ queryKey: ['pendingWithdrawals'] });
+            queryClient.invalidateQueries({ queryKey: ['reimbursementOverview'] });
+            queryClient.invalidateQueries({ queryKey: ['adminTransactions'] });
+            queryClient.invalidateQueries({ queryKey: ['adminStats'] });
             setUploadDialogOpen(false);
             setProofFile(null);
             setProofPreview(null);
@@ -130,6 +160,9 @@ export const PendingWithdrawals = () => {
         onSuccess: () => {
             toast({ title: "Succès", description: "Retrait rejeté." });
             queryClient.invalidateQueries({ queryKey: ['pendingWithdrawals'] });
+            queryClient.invalidateQueries({ queryKey: ['reimbursementOverview'] });
+            queryClient.invalidateQueries({ queryKey: ['adminTransactions'] });
+            queryClient.invalidateQueries({ queryKey: ['adminStats'] });
             closeDialog();
         },
         onError: (error: Error) => toast({ variant: "destructive", title: "Erreur", description: error.message }),
@@ -197,20 +230,133 @@ export const PendingWithdrawals = () => {
         });
     };
 
+    const getDisplayMetadata = (w: any) => {
+        const metadata = metadataCache[w.id] || [];
+        if (metadata.length > 0) return metadata;
+        if (w.payment_details) {
+            return Object.entries(w.payment_details).map(([key, value]) => ({
+                field_key: key,
+                field_value: String(value),
+            }));
+        }
+        return [];
+    };
+
+    const handleExportCsv = () => {
+        const headers = ["#", "Date", "Utilisateur", "Email", "Methode", "Details", "Montant (USD)"];
+        const rows = [
+            headers.join(";"),
+            ...filteredWithdrawals.map((w: any, index: number) => [
+                index + 1,
+                format(new Date(w.created_at), "dd/MM/yyyy HH:mm"),
+                `"${w.profile?.full_name || "Nom non défini"}"`,
+                w.profile?.email || "",
+                w.method || "",
+                `"${formatPaymentDetails(getDisplayMetadata(w)).replace(/"/g, '""')}"`,
+                Number(w.amount).toFixed(2),
+            ].join(";")),
+        ];
+        const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `retraits_en_attente_${format(new Date(), "yyyy-MM-dd")}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleExportPdf = () => {
+        const total = filteredWithdrawals.reduce((sum: number, w: any) => sum + Number(w.amount), 0);
+        const rows = filteredWithdrawals.map((w: any, index: number) => ({
+            num: index + 1,
+            date: format(new Date(w.created_at), "dd/MM/yyyy HH:mm"),
+            nom: w.profile?.full_name || "Nom non défini",
+            email: w.profile?.email || "",
+            methode: w.method?.replace(/_/g, " ") || "N/A",
+            details: formatPaymentDetails(getDisplayMetadata(w)),
+            montant: formatCurrency(Number(w.amount), w.currency),
+        }));
+
+        const filterLabel =
+            methodFilter === "all" && !search
+                ? "Tous les retraits en attente"
+                : `Méthode: ${methodFilter}${search ? ` | Recherche: "${search}"` : ""}`;
+
+        exportToPdf(
+            rows,
+            {
+                num: "#",
+                date: "Date",
+                nom: "Utilisateur",
+                email: "Email",
+                methode: "Méthode",
+                details: "Détails de Paiement",
+                montant: "Montant",
+            },
+            `retraits_en_attente_${format(new Date(), "yyyy-MM-dd")}`,
+            "Demandes de Retrait en Attente",
+            { num: { halign: "center", cellWidth: 12 }, montant: { halign: "right" } },
+            [
+                { label: "Nombre de demandes", value: String(filteredWithdrawals.length) },
+                { label: "Total à approuver", value: formatCurrency(total) },
+            ],
+            filterLabel
+        );
+    };
+
     const isActionPending = approveMutation.isPending || rejectMutation.isPending;
 
     return (
         <>
             <Card>
                 <CardHeader>
-                    <CardTitle>Retraits en Attente</CardTitle>
-                    <CardDescription>Approuvez ou rejetez les demandes de retrait. <strong>La preuve de transfert est OBLIGATOIRE.</strong></CardDescription>
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                        <div>
+                            <CardTitle>Retraits en Attente ({filteredWithdrawals.length})</CardTitle>
+                            <CardDescription>Approuvez ou rejetez les demandes de retrait. <strong>La preuve de transfert est OBLIGATOIRE.</strong></CardDescription>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={isLoading || filteredWithdrawals.length === 0}>
+                                <Download className="w-4 h-4 mr-2" />
+                                Exporter CSV
+                            </Button>
+                            <Button size="sm" onClick={handleExportPdf} disabled={isLoading || filteredWithdrawals.length === 0}>
+                                <FileText className="w-4 h-4 mr-2" />
+                                Exporter PDF
+                            </Button>
+                        </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                        <div className="relative flex-1">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                            <Input
+                                placeholder="Rechercher par nom, email ou téléphone..."
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                className="pl-9"
+                            />
+                        </div>
+                        <Select value={methodFilter} onValueChange={setMethodFilter}>
+                            <SelectTrigger className="w-full sm:w-[220px]">
+                                <SelectValue placeholder="Filtrer par méthode" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Toutes les méthodes</SelectItem>
+                                {availableMethods.map((m) => (
+                                    <SelectItem key={m} value={m} className="capitalize">
+                                        {m.replace(/_/g, " ")}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                 </CardHeader>
                 <CardContent>
                     <div className="border rounded-lg">
                         <Table>
                             <TableHeader>
                                 <TableRow>
+                                    <TableHead className="w-12 text-center">#</TableHead>
                                     <TableHead>Date</TableHead>
                                     <TableHead>Utilisateur</TableHead>
                                     <TableHead>Méthode</TableHead>
@@ -221,24 +367,15 @@ export const PendingWithdrawals = () => {
                             </TableHeader>
                             <TableBody>
                                 {isLoading ? (
-                                    <TableRow><TableCell colSpan={6} className="text-center">Chargement...</TableCell></TableRow>
-                                ) : withdrawals && withdrawals.length > 0 ? (
-                                    withdrawals.map((w: any) => {
-                                        const metadata = metadataCache[w.id] || [];
-                                        
-                                        // Fallback to payment_details if metadata is empty
-                                        let displayMetadata = metadata;
-                                        if (displayMetadata.length === 0 && w.payment_details) {
-                                            displayMetadata = Object.entries(w.payment_details).map(([key, value]) => ({
-                                                field_key: key,
-                                                field_value: String(value)
-                                            }));
-                                        }
-
+                                    <TableRow><TableCell colSpan={7} className="text-center">Chargement...</TableCell></TableRow>
+                                ) : filteredWithdrawals.length > 0 ? (
+                                    filteredWithdrawals.map((w: any, index: number) => {
+                                        const displayMetadata = getDisplayMetadata(w);
                                         const formattedDetails = formatPaymentDetails(displayMetadata);
 
                                         return (
                                             <TableRow key={w.id}>
+                                                <TableCell className="text-center text-muted-foreground font-medium">{index + 1}</TableCell>
                                                 <TableCell>{format(new Date(w.created_at), "dd/MM/yyyy HH:mm")}</TableCell>
                                                 <TableCell>
                                                     <div className="font-medium">{w.profile?.full_name || "Nom non défini"}</div>
@@ -289,7 +426,7 @@ export const PendingWithdrawals = () => {
                                     })
                                 ) : (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="p-0">
+                                        <TableCell colSpan={7} className="p-0">
                                             <div className="text-center py-16 bg-gradient-to-br from-red-50 to-rose-50 rounded-lg m-4">
                                                 <div className="text-6xl mb-4">✅</div>
                                                 <h3 className="text-2xl font-semibold mb-2 text-red-900">Tous les retraits traités !</h3>
